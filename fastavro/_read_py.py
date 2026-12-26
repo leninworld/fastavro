@@ -134,7 +134,7 @@ def match_schemas(w_schema, r_schema, named_schemas, raise_on_error=True):
             w_unqual_name = w_schema["name"].split(".")[-1]
             r_unqual_name = r_schema["name"].split(".")[-1]
             r_aliases = r_schema.get("aliases", [])
-            if (
+            if w_type == r_type and (
                 w_unqual_name == r_unqual_name
                 or w_schema["name"] in r_aliases
                 or w_unqual_name in r_aliases

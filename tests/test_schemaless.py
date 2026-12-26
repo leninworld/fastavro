@@ -1,6 +1,7 @@
 from io import BytesIO
 import fastavro
-from fastavro import _read_py
+from fastavro import _read_py, _write_py
+from fastavro._read_common import SchemaResolutionError
 
 import pytest
 
@@ -50,6 +51,61 @@ def test_truncated_skipped_field(reader, field_type, value):
 def test_truncated_integer_continuation(reader, avro_type):
     with pytest.raises(EOFError):
         reader(BytesIO(b"\x80"), avro_type)
+
+
+@pytest.mark.parametrize(
+    "reader,writer",
+    [
+        pytest.param(
+            fastavro.schemaless_reader, fastavro.schemaless_writer, id="public"
+        ),
+        pytest.param(
+            _read_py.schemaless_reader, _write_py.schemaless_writer, id="python"
+        ),
+    ],
+)
+def test_reader_rejects_same_named_enum_for_fixed(reader, writer):
+    writer_schema = {"type": "fixed", "name": "Payload", "size": 1}
+    reader_schema = {"type": "enum", "name": "Payload", "symbols": ["A"]}
+    buffer = BytesIO()
+    writer(buffer, writer_schema, b"x")
+    buffer.seek(0)
+
+    with pytest.raises(SchemaResolutionError, match="Schema mismatch"):
+        reader(buffer, writer_schema, reader_schema)
+
+
+@pytest.mark.parametrize(
+    "reader,writer",
+    [
+        pytest.param(
+            fastavro.schemaless_reader, fastavro.schemaless_writer, id="public"
+        ),
+        pytest.param(
+            _read_py.schemaless_reader, _write_py.schemaless_writer, id="python"
+        ),
+    ],
+)
+def test_reader_union_skips_same_named_enum_for_aliased_fixed(reader, writer):
+    writer_schema = ["null", {"type": "fixed", "name": "Payload", "size": 1}]
+    reader_schema = [
+        "null",
+        {"type": "enum", "name": "Payload", "symbols": ["A"]},
+        {
+            "type": "fixed",
+            "name": "NewPayload",
+            "aliases": ["Payload"],
+            "size": 1,
+        },
+    ]
+    buffer = BytesIO()
+    writer(buffer, writer_schema, b"x")
+    buffer.seek(0)
+
+    assert reader(buffer, writer_schema, reader_schema, return_named_type=True) == (
+        "NewPayload",
+        b"x",
+    )
 
 
 def roundtrip(schema, record, *, writer_kwargs={}):
